@@ -173,7 +173,9 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 function startMap(DATA) {
-  var M = DATA.matches;
+  DATA.stores = DATA.stores || [];
+  DATA.pool = DATA.pool || [];
+  var M = DATA.matches || [];
   var CAP = 150;
   var STORE_COLORS = ['#d6336c', '#7048e8', '#0c8599', '#5c940d'];
   var $ = function (id) { return document.getElementById(id); };
@@ -565,7 +567,12 @@ function startMap(DATA) {
         });
         var h1 = document.querySelector('header h1');
         h1.parentNode.insertBefore(out, h1);
-        startMap(rows[0].data);
+        try {
+          startMap(rows[0].data);
+        } catch (err) {
+          if (window.console) console.error(err);
+          showLogin('You are signed in, but the listings could not be shown. Please tell the site owner.');
+        }
       });
     });
   }

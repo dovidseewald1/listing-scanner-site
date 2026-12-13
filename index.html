@@ -148,8 +148,9 @@
   <form id="loginForm">
     <h2>Listing scanner</h2>
     <p>Sign in to see the listings.</p>
-    <label>Email
-      <input type="email" id="loginEmail" autocomplete="username" required></label>
+    <label>Username
+      <input type="text" id="loginEmail" autocomplete="username" autocapitalize="none"
+             autocorrect="off" spellcheck="false" required></label>
     <label>Password
       <input type="password" id="loginPassword" autocomplete="current-password" required></label>
     <button type="submit" id="loginGo">Sign in</button>
@@ -505,7 +506,7 @@ function startMap(DATA) {
 </script>
 <script>
 (function () {
-  var S = {"url": "https://yaebsadbkqptjfeyylai.supabase.co", "key": "sb_publishable_as_kRoz6m4Bz-d29CwhUJg_NYRHwuUM"};
+  var S = {"url": "https://yaebsadbkqptjfeyylai.supabase.co", "key": "sb_publishable_as_kRoz6m4Bz-d29CwhUJg_NYRHwuUM", "domain": "dovidseewald1.github.io"};
   var KEEP = 'listing-scanner-session';
   var $ = function (id) { return document.getElementById(id); };
 
@@ -572,9 +573,12 @@ function startMap(DATA) {
     e.preventDefault();
     $('loginGo').disabled = true; $('loginGo').textContent = 'Signing in...';
     $('loginMsg').textContent = '';
-    auth('token?grant_type=password', { email: $('loginEmail').value.trim(), password: $('loginPassword').value })
+    // A plain username is turned into the email address Supabase knows it by.
+    var name = $('loginEmail').value.trim().toLowerCase();
+    if (name.indexOf('@') < 0) name = name + '@' + S.domain;
+    auth('token?grant_type=password', { email: name, password: $('loginPassword').value })
       .then(function (r) {
-        if (r.status === 400 || r.status === 401 || r.status === 422) { showLogin('Wrong email or password.'); return; }
+        if (r.status === 400 || r.status === 401 || r.status === 422) { showLogin('Wrong username or password.'); return; }
         if (r.status === 429) { showLogin('Too many tries. Wait a minute and try again.'); return; }
         if (!r.ok) { showLogin('Could not sign in (error ' + r.status + ').'); return; }
         return r.json().then(function (j) {

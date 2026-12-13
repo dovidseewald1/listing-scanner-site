@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Listing scanner</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --bg: #f6f6f3; --panel: #ffffff; --text: #1b1b19; --muted: #6a6a64; --line: #e5e4de;
+    --accent: #2f6fed; --new: #e8850a; --new-soft: #fff1dc; --new-text: #9a5300;
+    --sel: #eef3fe; --hover: #f4f4f0; --shadow: 0 6px 24px rgba(0,0,0,.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131315; --panel: #1b1b1e; --text: #ececea; --muted: #9c9c96; --line: #2d2d31;
+      --accent: #6d9bff; --new: #ffa530; --new-soft: #3a2a10; --new-text: #ffc16b;
+      --sel: #1d2740; --hover: #232327; --shadow: 0 6px 24px rgba(0,0,0,.5);
+    }
+    .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9); }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: grid; grid-template-columns: 376px minmax(0, 1fr); height: 100vh; height: 100dvh;
+  }
+  aside {
+    background: var(--panel); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  }
+  header { padding: 16px 16px 12px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 17px; margin: 0 0 2px; letter-spacing: -.01em; }
+  #summary { color: var(--muted); font-size: 12.5px; }
+  .chips { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+  .chip {
+    font: inherit; font-size: 12.5px; color: var(--text); background: transparent;
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; cursor: pointer;
+  }
+  .chip:hover { background: var(--hover); }
+  .chip[aria-pressed="true"] { background: var(--text); color: var(--panel); border-color: var(--text); }
+  .chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; color: var(--muted); font-size: 12px; }
+  .legend label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .ring { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 2px solid; margin: 0 3px 0 6px; vertical-align: -1px; }
+  #sample {
+    margin-top: 12px; padding: 7px 10px; border-radius: 8px; font-size: 12px;
+    background: var(--new-soft); color: var(--new-text);
+  }
+  #count { padding: 8px 16px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  #list { overflow-y: auto; flex: 1; min-height: 0; }
+  .row {
+    display: block; width: 100%; text-align: left; font: inherit; color: inherit;
+    background: transparent; border: 0; border-bottom: 1px solid var(--line);
+    border-left: 3px solid transparent; padding: 10px 16px 10px 13px; cursor: pointer;
+  }
+  .row:hover { background: var(--hover); }
+  .row.sel { background: var(--sel); border-left-color: var(--accent); }
+  .row:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .row span { display: block; }
+  .row .top { display: flex; align-items: baseline; gap: 8px; }
+  .price { font-size: 15.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .was { color: var(--muted); font-size: 12px; text-decoration: line-through; }
+  .badge {
+    margin-left: auto; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+    background: var(--new-soft); color: var(--new-text);
+  }
+  .facts { font-size: 12.5px; margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .addr { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .why { color: var(--new-text); font-size: 12px; margin-top: 2px; }
+  .hint { color: var(--accent); font-size: 12px; font-weight: 600; margin-top: 4px; }
+  .empty { padding: 28px 20px; color: var(--muted); text-align: center; }
+  #map { min-height: 0; min-width: 0; background: var(--bg); }
+  #nomap { padding: 40px; color: var(--muted); }
+
+  .leaflet-container { font: inherit; background: var(--bg); }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+  .leaflet-popup-content-wrapper { border-radius: 12px; padding: 0; overflow: hidden; }
+  .leaflet-popup-content { margin: 0; width: 264px !important; }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--muted); top: 6px; right: 6px; }
+  .leaflet-container a.card, .card { display: block; color: inherit; text-decoration: none; }
+  .card .body { padding: 14px 16px 12px; }
+  .card .cprice { font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .card .caddr { color: var(--muted); margin-top: 1px; padding-right: 14px; }
+  .card .cwhy { display: inline-block; margin-top: 8px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--new-soft); color: var(--new-text); }
+  .card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 12px 0 0; }
+  .card dt { color: var(--muted); font-size: 11px; }
+  .card dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .card .cscore { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
+  .card .sline { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .card .snote { color: var(--muted); font-size: 11px; margin-top: 1px; }
+  .row .score { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .card .go { padding: 10px 16px; border-top: 1px solid var(--line); font-weight: 600; color: var(--accent); }
+  a.card:hover .go { background: var(--hover); }
+  .card .go.none { color: var(--muted); font-weight: 400; }
+  .leaflet-tooltip.tip {
+    background: var(--text); color: var(--panel); border: 0; border-radius: 6px; padding: 3px 8px;
+    font-size: 12px; font-weight: 600; box-shadow: none;
+  }
+  .leaflet-tooltip.tip::before { border-top-color: var(--text); }
+  .leaflet-control-attribution { background: color-mix(in srgb, var(--panel) 80%, transparent) !important; color: var(--muted) !important; }
+  .leaflet-control-attribution a { color: var(--muted) !important; }
+  .leaflet-bar a { background: var(--panel); color: var(--text); border-bottom-color: var(--line); }
+  .leaflet-bar a:hover { background: var(--hover); color: var(--text); }
+  .leaflet-stores-pane { pointer-events: none; }
+
+  #login {
+    position: fixed; inset: 0; z-index: 2000; background: var(--bg);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  #login[hidden] { display: none; }
+  #login form {
+    width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 24px; box-shadow: var(--shadow);
+  }
+  #login h2 { margin: 0 0 4px; font-size: 18px; }
+  #login p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+  #login label { display: block; font-size: 12.5px; margin-top: 12px; }
+  #login input {
+    display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 16px; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px;
+  }
+  #login input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #login button {
+    width: 100%; margin-top: 18px; font: inherit; font-weight: 600; color: #fff; background: #2f6fed;
+    border: 0; border-radius: 8px; padding: 10px; cursor: pointer;
+  }
+  #login button:disabled { opacity: .6; cursor: default; }
+  #loginMsg { margin-top: 12px; font-size: 13px; color: #c92a2a; min-height: 18px; }
+  #signout {
+    float: right; font: inherit; font-size: 12px; color: var(--muted); background: transparent;
+    border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; cursor: pointer;
+  }
+
+  @media (max-width: 760px) {
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52vh minmax(0, 1fr); }
+    #map { order: -1; }
+    aside { border-right: 0; border-top: 1px solid var(--line); }
+    header { padding: 12px 16px 10px; }
+  }
+</style>
+</head>
+<body>
+<div id="login">
+  <form id="loginForm">
+    <h2>Listing scanner</h2>
+    <p>Sign in to see the listings.</p>
+    <label>Email
+      <input type="email" id="loginEmail" autocomplete="username" required></label>
+    <label>Password
+      <input type="password" id="loginPassword" autocomplete="current-password" required></label>
+    <button type="submit" id="loginGo">Sign in</button>
+    <div id="loginMsg" role="alert"></div>
+  </form>
+</div>
+<aside>
+  <header>
+    <h1>Listing scanner</h1>
+    <div id="summary"></div>
+    <div class="chips" id="chips"></div>
+    <div class="legend" id="legend"></div>
+    <div id="sample" hidden>Sample data: these are made-up listings for testing, not real homes.</div>
+  </header>
+  <div id="count"></div>
+  <div id="list"></div>
+</aside>
+<div id="map"><div id="nomap" hidden>The map could not load. It needs an internet connection for the map tiles.</div></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+function startMap(DATA) {
+  var M = DATA.matches;
+  var CAP = 150;
+  var STORE_COLORS = ['#d6336c', '#7048e8', '#0c8599', '#5c940d'];
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function money(n) { return n == null ? '–' : '$' + Math.round(n).toLocaleString('en-US'); }
+  function shortMoney(n) {
+    if (n == null) return '';
+    return n >= 1e6 ? '$' + (n / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M' : '$' + Math.round(n / 1e3) + 'k';
+  }
+  function num(n) { return n == null ? '–' : (+n).toLocaleString('en-US', { maximumFractionDigits: 1 }); }
+  function perSqft(m) { return m.p && m.sf ? money(m.p / m.sf) + '/sq ft' : ''; }
+  function link(m) { return m.u && /^https?:\/\//.test(m.u) ? m.u : null; }
+  function facts(m) {
+    return [num(m.bd) + ' bd', num(m.ba) + ' ba', m.sf ? num(m.sf) + ' sq ft' : 'size not given', perSqft(m)].filter(Boolean).join(' · ');
+  }
+  // The address, with the city added only when the address does not already name it.
+  function place(m) {
+    var a = m.a || '';
+    return m.c && a.indexOf(m.c) < 0 ? (a ? a + ', ' : '') + m.c : a;
+  }
+
+  var nAll = 0, nNew = 0, nDrop = 0, anySample = false;
+  M.forEach(function (m) { if (m.s) anySample = true; });
+
+  function recount() {
+    nAll = 0; nNew = 0; nDrop = 0;
+    M.forEach(function (m) {
+      m.ok = true;
+      nAll++; if (m.n) nNew++; if (m.w) nDrop++;
+    });
+  }
+  recount();
+
+  // New matches first, then the order the pipeline gave (best score first).
+  var order = M.map(function (_, i) { return i; }).sort(function (a, b) { return (M[b].n - M[a].n) || (a - b); });
+
+  var updated = new Date(DATA.generated);
+  function renderSummary() {
+    $('summary').textContent = nAll.toLocaleString('en-US') + ' matches · ' + nNew.toLocaleString('en-US') +
+      ' new in the last ' + DATA.newDays + ' days · updated ' +
+      (isNaN(updated) ? DATA.generated : updated.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+  }
+  renderSummary();
+  if (anySample) $('sample').hidden = false;
+
+  var filter = 'all', sel = -1, cardOpen = false, popup = null;
+  function passes(i) {
+    var m = M[i];
+    return m.ok && (filter === 'all' || (filter === 'new' && m.n) || (filter === 'drop' && m.w));
+  }
+
+  // ---- chips and legend -------------------------------------------------
+  function renderChips() {
+    var CHIPS = [['all', 'All', nAll], ['new', 'New', nNew], ['drop', 'Price dropped', nDrop]];
+    $('chips').innerHTML = CHIPS.map(function (c) {
+      return '<button class="chip" data-f="' + c[0] + '" aria-pressed="' + (filter === c[0]) + '">' +
+        esc(c[1]) + ' <b>' + c[2].toLocaleString('en-US') + '</b></button>';
+    }).join('');
+  }
+  $('chips').addEventListener('click', function (e) {
+    var b = e.target.closest('.chip');
+    if (!b || b.dataset.f === filter) return;
+    filter = b.dataset.f;
+    if (sel >= 0 && !passes(sel)) deselect();
+    renderChips(); rebuild(); renderList();
+  });
+  renderChips();
+
+  var haveStores = DATA.stores.some(function (s) { return s.pts.length; });
+  $('legend').innerHTML =
+    '<span><i class="dot" style="background:#2f6fed"></i>Match</span>' +
+    '<span><i class="dot" style="background:#f08c00"></i>New match</span>' +
+    (haveStores ? '<label><input type="checkbox" id="showStores"> Stores' +
+      DATA.stores.map(function (s, k) {
+        return '<i class="ring" style="border-color:' + STORE_COLORS[k % STORE_COLORS.length] + '"></i>' + esc(s.name);
+      }).join('') + '</label>' : '');
+
+  if (typeof L === 'undefined') { $('nomap').hidden = false; renderListNoMap(); return; }
+
+  // ---- map ---------------------------------------------------------------
+  var dark = window.matchMedia('(prefers-color-scheme: dark)');
+  var map = L.map('map', { preferCanvas: true, zoomSnap: 0.5 });
+  // OpenStreetMap's own map tiles (free, no key). Dark mode dims them in CSS.
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  var renderer = L.canvas({ padding: 0.3, tolerance: 6 });
+  function style(i, selected) {
+    var m = M[i], edge = dark.matches ? '#111113' : '#ffffff';
+    return {
+      renderer: renderer, bubblingMouseEvents: false,
+      radius: selected ? 10 : (m.n ? 7 : 5),
+      color: selected ? (dark.matches ? '#ffffff' : '#111113') : edge,
+      weight: selected ? 3 : 1,
+      fillColor: m.n ? '#f08c00' : '#2f6fed',
+      fillOpacity: selected ? 1 : 0.9
+    };
+  }
+  var markers = M.map(function (m, i) {
+    var mk = L.circleMarker([m.la, m.lo], style(i, false));
+    mk.on('click', function () { clickListing(i, false); });
+    return mk;
+  });
+  var layer = L.layerGroup().addTo(map);
+  function rebuild() {
+    layer.clearLayers();
+    var i;
+    for (i = 0; i < M.length; i++) if (!M[i].n && passes(i)) layer.addLayer(markers[i]);
+    for (i = 0; i < M.length; i++) if (M[i].n && passes(i)) layer.addLayer(markers[i]);   // new ones on top
+    if (sel >= 0) markers[sel].bringToFront();
+  }
+  rebuild();
+
+  // Start on a fixed view, then zoom to fit every pin. If the page is loaded
+  // while it has no size yet (a background tab), fit as soon as it gets one.
+  map.setView([34.0, -117.8], 8);
+  var fitted = false;
+  function fitAll() {
+    map.invalidateSize();
+    var size = map.getSize();
+    if (!size.x || !size.y) return;
+    fitted = true;
+    var shown = M.filter(function (m) { return m.ok; });
+    if (!shown.length) shown = M;
+    if (shown.length) {
+      map.fitBounds(L.latLngBounds(shown.map(function (m) { return [m.la, m.lo]; })), { padding: [24, 24] });
+    }
+  }
+  fitAll();
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      if (fitted) map.invalidateSize(); else fitAll();
+    }).observe($('map'));
+  }
+
+  // Store locations: small rings underneath the pins, not clickable.
+  map.createPane('stores').style.zIndex = 350;
+  var storeRenderer = L.canvas({ pane: 'stores' });
+  var storeLayer = L.layerGroup();
+  DATA.stores.forEach(function (s, k) {
+    s.pts.forEach(function (p) {
+      L.circleMarker(p, {
+        renderer: storeRenderer, pane: 'stores', interactive: false, radius: 5, weight: 2,
+        color: STORE_COLORS[k % STORE_COLORS.length], fill: false
+      }).addTo(storeLayer);
+    });
+  });
+  var storeBox = $('showStores');
+  if (storeBox) storeBox.addEventListener('change', function () {
+    if (storeBox.checked) storeLayer.addTo(map); else storeLayer.remove();
+  });
+
+  function restyle() {
+    markers.forEach(function (mk, i) { mk.setStyle(style(i, i === sel)); });
+  }
+  if (dark.addEventListener) dark.addEventListener('change', restyle);
+
+  // ---- select -> details card -> open listing ---------------------------
+  function showTip() {
+    if (sel < 0) return;
+    var m = M[sel];
+    markers[sel].unbindTooltip();
+    markers[sel].bindTooltip(esc(shortMoney(m.p)) + ' · click again for details',
+      { permanent: true, direction: 'auto', offset: [10, 0], className: 'tip' });
+  }
+  function closeCard() {
+    if (popup) map.closePopup(popup);
+  }
+  function deselect() {
+    if (sel < 0) return;
+    var was = sel;
+    sel = -1;
+    closeCard();
+    markers[was].unbindTooltip();
+    markers[was].setStyle(style(was, false));
+    renderList();
+  }
+  function select(i, fromList) {
+    if (sel >= 0) {
+      var was = sel; sel = -1; closeCard();
+      markers[was].unbindTooltip(); markers[was].setStyle(style(was, false));
+    }
+    sel = i;
+    markers[i].setStyle(style(i, true));
+    markers[i].bringToFront();
+    showTip();
+    var ll = markers[i].getLatLng();
+    if (!map.getBounds().pad(-0.06).contains(ll)) map.panTo(ll);
+    renderList();
+    if (!fromList) scrollToSelected();
+  }
+  function cardHtml(m) {
+    var url = link(m);
+    var rows = [
+      ['Beds', num(m.bd)], ['Baths', num(m.ba)],
+      ['Size', m.sf ? num(m.sf) + ' sq ft' : '–'], ['Price per sq ft', m.p && m.sf ? money(m.p / m.sf) : '–'],
+      ['Type', m.t || '–'], ['Built', m.yb || '–'],
+      ['Days listed', num(m.d)]
+    ];
+    var scoreHtml = '';
+    function scoreLines(lines) {
+      return lines.map(function (x) {
+        return '<div class="sline"><span>' + esc(x[0]) + '</span><span>' + num(x[1]) + ' / ' + num(x[2]) + '</span></div>' +
+          (x[3] ? '<div class="snote">' + esc(x[3]) + '</div>' : '');
+      }).join('');
+    }
+    if (m.sc != null) {
+      scoreHtml = '<div class="cscore"><b>Property score: ' + num(m.se) + ' of ' + num(m.ss) +
+        ' points scored</b>' + scoreLines(m.sl) +
+        '<div class="snote">' + num(150 - m.ss) + ' of the 150 property points have no information yet.</div></div>';
+      if (m.mk) {
+        scoreHtml += '<div class="cscore"><b>Market score: ' + num(m.mk[0]) + ' of ' + num(m.mk[1]) +
+          ' points scored</b>' + scoreLines((m.ml || []).map(function (k) { return DATA.pool[k]; })) +
+          '<div class="snote">' + num(150 - m.mk[1]) + ' of the 150 market points have no information yet.</div></div>';
+      }
+    }
+    DATA.stores.forEach(function (s) {
+      var d = m.ds ? m.ds[s.key] : null;
+      if (d != null) rows.push(['Nearest ' + s.name, num(d) + ' mi']);
+    });
+    var body = '<div class="body">' +
+      '<div class="cprice">' + money(m.p) + (m.w ? ' <span class="was">' + money(m.w) + '</span>' : '') + '</div>' +
+      '<div class="caddr">' + esc(place(m)) + '</div>' +
+      (m.n ? '<div class="cwhy">' + esc(m.r || 'New match') + '</div>' : '') +
+      '<dl>' + rows.map(function (r) { return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '</dl>' +
+      scoreHtml +
+      '</div>';
+    if (url) {
+      return '<a class="card" href="' + esc(url) + '" target="_blank" rel="noopener">' + body +
+        '<div class="go">' + (m.al ? 'Look up this address on Zillow ↗' : 'Open the listing ↗') + '</div></a>';
+    }
+    return '<div class="card">' + body + '<div class="go none">' +
+      (m.s ? 'Sample listing, so there is no real page to open' : 'This source gives no link to the listing') + '</div></div>';
+  }
+  function openCard(i) {
+    var mk = markers[i];
+    mk.unbindTooltip();
+    var p = L.popup({ closeOnClick: false, autoPan: true, autoPanPaddingTopLeft: [56, 16],
+      autoPanPaddingBottomRight: [16, 28], offset: [0, -8], maxWidth: 264, minWidth: 264 })
+      .setLatLng(mk.getLatLng()).setContent(cardHtml(M[i]));
+    p.on('remove', function () {
+      if (popup !== p) return;
+      popup = null; cardOpen = false;
+      showTip(); renderList();
+    });
+    popup = p; cardOpen = true;
+    p.openOn(map);
+    renderList();
+  }
+  function clickListing(i, fromList) {
+    if (sel !== i) { select(i, fromList); return; }
+    if (!cardOpen) { openCard(i); return; }
+    var url = link(M[i]);
+    if (url) window.open(url, '_blank', 'noopener');
+  }
+  map.on('click', function () { if (cardOpen) closeCard(); else deselect(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { if (cardOpen) closeCard(); else deselect(); }
+  });
+
+  // ---- list of matches in the current map view --------------------------
+  function hintFor(m) {
+    if (!cardOpen) return 'Click again for details';
+    if (link(m)) return m.al ? 'Click again to look up this address' : 'Click again to open the listing';
+    return m.s ? 'Sample listing: no real page to open' : 'No link for this listing';
+  }
+  function rowHtml(i) {
+    var m = M[i], on = i === sel;
+    return '<button class="row' + (on ? ' sel' : '') + '" data-i="' + i + '">' +
+      '<span class="top"><span class="price">' + money(m.p) + '</span>' +
+      (m.w ? '<span class="was">' + money(m.w) + '</span>' : '') +
+      (m.n ? '<span class="badge">New</span>' : '') +
+      (m.sc != null ? '<span class="score">' + num(m.se) + ' / ' + num(m.ss) + ' pts</span>' : '') + '</span>' +
+      '<span class="facts">' + esc(facts(m)) + '</span>' +
+      '<span class="addr">' + esc(place(m)) + '</span>' +
+      (m.n && m.r ? '<span class="why">' + esc(m.r) + '</span>' : '') +
+      (on ? '<span class="hint">' + esc(hintFor(m)) + '</span>' : '') +
+      '</button>';
+  }
+  function renderList() {
+    var b = map.getBounds(), rows = [], inView = 0;
+    for (var k = 0; k < order.length; k++) {
+      var i = order[k];
+      if (!passes(i) || !b.contains(markers[i].getLatLng())) continue;
+      inView++;
+      if (rows.length < CAP) rows.push(i);
+    }
+    if (sel >= 0 && rows.indexOf(sel) < 0) rows.unshift(sel);
+    var n = inView.toLocaleString('en-US');
+    $('count').textContent = inView > CAP
+      ? 'Showing ' + CAP + ' of ' + n + ' in this map area. Zoom in to see the rest.'
+      : n + (inView === 1 ? ' match' : ' matches') + ' in this map area';
+    if (!rows.length) {
+      var none = !nAll ? 'No listings pass the filters right now.'
+        : filter === 'new' && !nNew ? 'Nothing new yet. New matches show up here after the next update.'
+        : filter === 'drop' && !nDrop ? 'No price drops among your matches in the last ' + DATA.dropDays + ' days.'
+        : 'No matches in this part of the map. Zoom out or move the map.';
+      $('list').innerHTML = '<div class="empty">' + none + '</div>';
+      return;
+    }
+    $('list').innerHTML = rows.map(rowHtml).join('');
+  }
+  function scrollToSelected() {
+    var el = $('list').querySelector('.row.sel');
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }
+  $('list').addEventListener('click', function (e) {
+    var row = e.target.closest('.row');
+    if (row) clickListing(+row.dataset.i, true);
+  });
+  map.on('moveend', renderList);
+  renderList();
+
+  function renderListNoMap() {
+    $('count').textContent = nAll.toLocaleString('en-US') + ' matches';
+    $('list').innerHTML = order.filter(passes).slice(0, CAP).map(function (i) {
+      var m = M[i];
+      return '<div class="row"><span class="top"><span class="price">' + money(m.p) + '</span></span>' +
+        '<span class="facts">' + esc(facts(m)) + '</span><span class="addr">' + esc(place(m)) + '</span></div>';
+    }).join('');
+  }
+}
+</script>
+<script>
+(function () {
+  var S = {"url": "https://yaebsadbkqptjfeyylai.supabase.co", "key": "sb_publishable_as_kRoz6m4Bz-d29CwhUJg_NYRHwuUM"};
+  var KEEP = 'listing-scanner-session';
+  var $ = function (id) { return document.getElementById(id); };
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEEP)); } catch (e) { return null; }
+  }
+  function keep(session) {
+    try {
+      if (session) localStorage.setItem(KEEP, JSON.stringify(session)); else localStorage.removeItem(KEEP);
+    } catch (e) {}
+  }
+  function auth(path, body, token) {
+    var headers = { apikey: S.key, 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    return fetch(S.url + '/auth/v1/' + path, { method: 'POST', headers: headers, body: JSON.stringify(body || {}) });
+  }
+  function fromAnswer(j) {
+    return { access: j.access_token, refresh: j.refresh_token,
+             until: Date.now() + ((j.expires_in || 3600) - 60) * 1000 };
+  }
+  // A session that is still good, renewing it when it has run out. null = sign in again.
+  function current() {
+    var s = saved();
+    if (!s || !s.access) return Promise.resolve(null);
+    if (Date.now() < s.until) return Promise.resolve(s);
+    return auth('token?grant_type=refresh_token', { refresh_token: s.refresh }).then(function (r) {
+      if (!r.ok) { keep(null); return null; }
+      return r.json().then(function (j) { var n = fromAnswer(j); keep(n); return n; });
+    });
+  }
+  function showLogin(message) {
+    $('login').hidden = false;
+    $('loginMsg').textContent = message || '';
+    $('loginGo').disabled = false;
+    $('loginGo').textContent = 'Sign in';
+  }
+  function load(session) {
+    return fetch(S.url + '/rest/v1/site_snapshot?select=data&id=eq.1', {
+      headers: { apikey: S.key, Authorization: 'Bearer ' + session.access }
+    }).then(function (r) {
+      if (r.status === 401) { keep(null); showLogin('Please sign in again.'); return; }
+      if (!r.ok) { showLogin('Could not load the listings (error ' + r.status + '). Try again in a minute.'); return; }
+      return r.json().then(function (rows) {
+        if (!rows.length) {
+          keep(null);
+          showLogin('This account has not been given access yet.');
+          return;
+        }
+        $('login').hidden = true;
+        var out = document.createElement('button');
+        out.id = 'signout'; out.type = 'button'; out.textContent = 'Sign out';
+        out.addEventListener('click', function () {
+          var s = saved();
+          keep(null);
+          (s ? auth('logout', {}, s.access) : Promise.resolve()).catch(function () {}).then(function () { location.reload(); });
+        });
+        var h1 = document.querySelector('header h1');
+        h1.parentNode.insertBefore(out, h1);
+        startMap(rows[0].data);
+      });
+    });
+  }
+  $('loginForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    $('loginGo').disabled = true; $('loginGo').textContent = 'Signing in...';
+    $('loginMsg').textContent = '';
+    auth('token?grant_type=password', { email: $('loginEmail').value.trim(), password: $('loginPassword').value })
+      .then(function (r) {
+        if (r.status === 400 || r.status === 401 || r.status === 422) { showLogin('Wrong email or password.'); return; }
+        if (r.status === 429) { showLogin('Too many tries. Wait a minute and try again.'); return; }
+        if (!r.ok) { showLogin('Could not sign in (error ' + r.status + ').'); return; }
+        return r.json().then(function (j) {
+          var s = fromAnswer(j);
+          keep(s);
+          $('loginPassword').value = '';
+          return load(s);
+        });
+      })
+      .catch(function () { showLogin('Could not reach the server. Check your connection and try again.'); });
+  });
+  current().then(function (s) { if (s) return load(s); showLogin(''); })
+    .catch(function () { showLogin('Could not reach the server. Check your connection and try again.'); });
+})();
+</script>
+</body>
+</html>
